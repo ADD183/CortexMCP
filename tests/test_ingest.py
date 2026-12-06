@@ -1,0 +1,42 @@
+from cortex.db.ingest import IngestWriter
+from cortex.db.synthetic import generate_synthetic_frames
+
+
+class RecordingDatabase:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def execute(self, query: str, params: tuple[object, ...] = ()) -> object:
+        self.calls.append((query, params))
+        return len(self.calls)
+
+
+def test_ingest_writer_persists_structured_frame_fields() -> None:
+    database = RecordingDatabase()
+    writer = IngestWriter(database)
+    frame = generate_synthetic_frames(1)[0]
+
+    frame_id = writer.write_frame(frame)
+
+    assert frame_id == 1
+    assert len(database.calls) == 1
+    query, params = database.calls[0]
+    assert "INSERT INTO frames" in query
+    assert params[2] == frame.app_name
+    assert params[6] == frame.text
+    assert params[7:10] == (
+        frame.input_counts.keys,
+        frame.input_counts.clicks,
+        frame.input_counts.scrolls,
+    )
+
+
+def test_synthetic_generator_is_deterministic_and_bounded() -> None:
+    first = generate_synthetic_frames(25)
+    second = generate_synthetic_frames(25)
+
+    assert [(frame.app_name, frame.window_title) for frame in first] == [
+        (frame.app_name, frame.window_title) for frame in second
+    ]
+    assert len(first) == 25
+    assert generate_synthetic_frames(0) == []

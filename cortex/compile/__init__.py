@@ -1,0 +1,1 @@
+"""Deterministic activity-frame compilation."""

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cortexmcp"
+version = "0.1.0"
+description = "Windows episodic memory capture and PostgreSQL activity compiler"
+requires-python = ">=3.11"
+dependencies = [
+  "psycopg[binary]>=3.2,<4",
+  "pydantic-settings>=2.7,<3",
+  "pillow>=11,<12",
+  "pynput>=1.7,<2",
+  "mss>=10,<11",
+  "imagehash>=4.3,<5",
+  "psutil>=6,<7",
+  "pywinauto>=0.6.8,<0.7",
+  "pytesseract>=0.3.13,<0.4",
+  "opencv-python>=4.10,<5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "ruff>=0.8,<1", "black>=24.10,<25"]
+
+[project.scripts]
+cortex = "cortex.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cortex*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.black]
+line-length = 88
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"

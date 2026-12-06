@@ -1,0 +1,15 @@
+psycopg[binary]>=3.2,<4
+pydantic-settings>=2.7,<3
+pillow>=11,<12
+pytest>=8,<9
+ruff>=0.8,<1
+black>=24.10,<25
+
+pywin32>=308,<309; platform_system == "Windows"
+pynput>=1.7,<2
+mss>=10,<11
+imagehash>=4.3,<5
+psutil>=6,<7
+pywinauto>=0.6.8,<0.7
+pytesseract>=0.3.13,<0.4
+opencv-python>=4.10,<5
