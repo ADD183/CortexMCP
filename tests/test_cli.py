@@ -24,6 +24,34 @@ def test_migrate_command_applies_database_migrations(monkeypatch, capsys) -> Non
     assert capsys.readouterr().out == "Database migrations applied\n"
 
 
+def test_record_requires_consent_before_starting(monkeypatch, capsys) -> None:
+    import cortex.capture.recording
+    import cortex.privacy.consent
+    from cortex.cli import main
+
+    class FakeConsentStore:
+        def __init__(self, _path) -> None:
+            pass
+
+        def is_granted(self) -> bool:
+            return False
+
+    class FakeRecorderProcess:
+        def __init__(self, _path) -> None:
+            pass
+
+        def start(self) -> int:
+            raise AssertionError("recorder must not start without consent")
+
+    monkeypatch.setattr(cortex.privacy.consent, "ConsentStore", FakeConsentStore)
+    monkeypatch.setattr(
+        cortex.capture.recording, "RecorderProcess", FakeRecorderProcess
+    )
+
+    assert main(["record"]) == 1
+    assert "consent is not granted" in capsys.readouterr().out
+
+
 def test_cli_exposes_all_checkpoint_commands() -> None:
     parser = build_parser()
 

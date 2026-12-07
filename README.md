@@ -51,6 +51,18 @@ ollama pull qwen2.5:1.5b
 .\.venv\Scripts\python.exe -m cortex.cli search "architecture"
 ```
 
+The recorder samples the active screen every five seconds by default. Change
+`CORTEX_CAPTURE_INTERVAL_SECONDS` in `.env` to adjust the interval. Captured
+screenshots are processed from memory and are not saved as image or video files.
+Grant consent before starting:
+
+```powershell
+.\.venv\Scripts\python.exe -m cortex.cli consent
+.\.venv\Scripts\python.exe -m cortex.cli record
+```
+
+Check or stop the background recorder with `record --status` or `record --stop`.
+
 ## Privacy
 
 - Screenshots are never written to disk.

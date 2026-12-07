@@ -1,5 +1,7 @@
 from typing import Protocol
 
+from psycopg.types.json import Jsonb
+
 from cortex.compile.embeddings import DeterministicEmbedder, Embedder
 from cortex.models import Episode
 
@@ -44,7 +46,7 @@ class EpisodeWriter:
                 episode.window_title,
                 episode.summary,
                 list(episode.frame_ids),
-                episode.inferred,
+                Jsonb(episode.inferred),
                 "[" + ",".join(str(value) for value in embedding) + "]",
             ),
         )

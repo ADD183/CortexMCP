@@ -1,7 +1,8 @@
-import os
 import subprocess
 import sys
 from pathlib import Path
+
+import psutil
 
 
 class RecorderProcess:
@@ -13,9 +14,11 @@ class RecorderProcess:
             return None
         try:
             pid = int(self.pid_file.read_text(encoding="ascii").strip())
-            os.kill(pid, 0)
+            process = psutil.Process(pid)
+            if "cortex.capture.worker" not in process.cmdline():
+                return None
             return pid
-        except (OSError, ValueError):
+        except (OSError, ValueError, psutil.Error):
             return None
 
     def start(self) -> int:
@@ -25,7 +28,11 @@ class RecorderProcess:
         self.pid_file.parent.mkdir(parents=True, exist_ok=True)
         process = subprocess.Popen(
             [sys.executable, "-m", "cortex.capture.worker"],
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+            creationflags=(
+                subprocess.CREATE_NEW_PROCESS_GROUP
+                if sys.platform == "win32"
+                else 0
+            ),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -38,7 +45,7 @@ class RecorderProcess:
         if pid is None:
             self.pid_file.unlink(missing_ok=True)
             return False
-        if os.name == "nt":
+        if sys.platform == "win32":
             subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 check=False,
@@ -46,6 +53,8 @@ class RecorderProcess:
                 stderr=subprocess.DEVNULL,
             )
         else:
+            import os
+
             os.kill(pid, 15)
         self.pid_file.unlink(missing_ok=True)
         return True

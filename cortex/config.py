@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_vision_model: str = "qwen2.5vl:3b"
     ollama_text_model: str = "qwen2.5:1.5b"
-    capture_debounce_seconds: float = 2.0
+    capture_interval_seconds: float = 5.0
     capture_keypause_seconds: float = 1.5
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 

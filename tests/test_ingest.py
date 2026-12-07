@@ -1,3 +1,5 @@
+from psycopg.types.json import Jsonb
+
 from cortex.db.ingest import IngestWriter
 from cortex.db.synthetic import generate_synthetic_frames
 
@@ -29,6 +31,8 @@ def test_ingest_writer_persists_structured_frame_fields() -> None:
         frame.input_counts.clicks,
         frame.input_counts.scrolls,
     )
+    assert isinstance(params[11], Jsonb)
+    assert params[11].obj == frame.inferred
 
 
 def test_synthetic_generator_is_deterministic_and_bounded() -> None:

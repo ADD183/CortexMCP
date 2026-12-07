@@ -1,3 +1,4 @@
+import logging
 from collections import deque
 from datetime import UTC, datetime
 from threading import Lock
@@ -12,6 +13,8 @@ from cortex.privacy.delete import release_image
 from cortex.privacy.exclusions import ExclusionEngine
 from cortex.privacy.redaction import redact_sensitive_text
 from cortex.privacy.redaction_log import RedactionLogger
+
+logger = logging.getLogger(__name__)
 
 
 class CaptureJob:
@@ -83,7 +86,11 @@ class CapturePipeline:
                 input_counts=input_counts or InputCounts(),
             )
             return self.sink.write_frame(frame)
-        except (OSError, RuntimeError, ValueError, psycopg.Error):
+        except (OSError, RuntimeError, ValueError, psycopg.Error) as exc:
+            logger.warning(
+                "capture processing failed",
+                extra={"error": type(exc).__name__},
+            )
             return None
         finally:
             release_image(image)

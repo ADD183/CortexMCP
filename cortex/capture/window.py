@@ -80,19 +80,15 @@ def _monitor_name_for_window(_hwnd: int) -> str:
         return "PRIMARY"
 
 
-def poll_foreground_changes(
+def poll_foreground(
     callback: Callable[[ActiveWindow], None],
     interval_seconds: float = 0.25,
 ) -> None:
-    """Fallback foreground poller for systems where WinEventHook setup fails."""
+    """Poll the active window and invoke the callback while one is available."""
     import time
 
-    previous: tuple[int, str] | None = None
     while True:
         active = get_foreground_window()
         if active:
-            identity = (active.hwnd, active.title)
-            if identity != previous:
-                previous = identity
-                callback(active)
+            callback(active)
         time.sleep(interval_seconds)

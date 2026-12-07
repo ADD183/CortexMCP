@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+from psycopg.types.json import Jsonb
+
 from cortex.compile.embeddings import DeterministicEmbedder, cosine_similarity
 from cortex.compile.episodes import episode_from_window
 from cortex.db.episodes import EpisodeWriter
@@ -42,3 +44,4 @@ def test_episode_writer_persists_384_dimension_embedding() -> None:
     embedding = str(database.params[-1])
     assert embedding.startswith("[")
     assert len(embedding.split(",")) == 384
+    assert isinstance(database.params[-2], Jsonb)

@@ -2,6 +2,8 @@ from hashlib import sha256
 from json import dumps
 from typing import Protocol
 
+from psycopg.types.json import Jsonb
+
 from cortex.models import FramePayload
 
 
@@ -64,7 +66,7 @@ class IngestWriter:
                 frame.input_counts.clicks,
                 frame.input_counts.scrolls,
                 frame.perceptual_hash,
-                frame.inferred,
+                Jsonb(frame.inferred),
             ),
         )
         return int(frame_id)

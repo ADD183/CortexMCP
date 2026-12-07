@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "record":
         from cortex.capture.recording import RecorderProcess
+        from cortex.privacy.consent import ConsentStore
 
         recorder = RecorderProcess(Path.home() / ".cortexmcp" / "recorder.pid")
         if args.status:
@@ -178,6 +179,10 @@ def main(argv: list[str] | None = None) -> int:
             stopped = recorder.stop()
             print("Recorder stopped" if stopped else "Recorder was not running")
             return 0
+        consent = ConsentStore(Path.home() / ".cortexmcp" / "consent.json")
+        if not consent.is_granted():
+            print("FAIL: capture consent is not granted; run `cortex consent` first")
+            return 1
         pid = recorder.start()
         print(f"Recorder started with pid {pid}")
         return 0
