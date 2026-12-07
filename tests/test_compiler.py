@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from cortex.compile.emit import emit_activity_frames
 from cortex.compile.entities import normalize_app_name, strip_title_suffix
+from cortex.compile.episodes import compile_episodes, serialize_episodes
 from cortex.models import FramePayload, InputCounts
 
 
@@ -19,6 +20,7 @@ def frame(
         device_name="DISPLAY1",
         text="redacted text",
         input_counts=InputCounts(keys=2, clicks=1, scrolls=1),
+        frame_id=minute + 1,
     )
 
 
@@ -70,3 +72,75 @@ def test_session_gap_starts_a_new_activity() -> None:
 
     assert '"session":1' in output
     assert '"session":2' in output
+
+
+def test_episode_compilation_is_deterministic_and_has_evidence() -> None:
+    frames = [frame(0), frame(1), frame(2)]
+
+    first = serialize_episodes(compile_episodes(frames))
+    repeated = serialize_episodes(compile_episodes(list(reversed(frames))))
+    episode = compile_episodes(frames)[0]
+
+    assert first == repeated
+    assert episode.evidence_from == 1
+    assert episode.evidence_to == 3
+    assert episode.frame_ids == (1, 2, 3)
+    assert episode.duration_seconds == 90
+    assert "Keywords: redacted" in episode.summary_text
+
+
+def test_episode_compilation_requires_persisted_frame_ids() -> None:
+    source = frame(0)
+    frame_without_id = FramePayload(
+        captured_at=source.captured_at,
+        app_name=source.app_name,
+        window_title=source.window_title,
+        url=source.url,
+        device_name=source.device_name,
+        text=source.text,
+        input_counts=source.input_counts,
+    )
+
+    try:
+        compile_episodes([frame_without_id])
+    except ValueError as exc:
+        assert "persisted frame IDs" in str(exc)
+    else:
+        raise AssertionError("compilation must require source frame IDs")
+
+
+def test_database_compile_writes_episodes_from_redacted_frame_rows() -> None:
+    from cortex.compile.runner import compile_database_frames
+
+    class FrameReader:
+        def rows(self, _query: str, _params=()):
+            return [
+                (
+                    51,
+                    datetime(2026, 12, 4, 9, 0, tzinfo=UTC),
+                    "code.exe",
+                    "main.py - Visual Studio Code",
+                    None,
+                    "DISPLAY1",
+                    "redacted implementation keyword",
+                    3,
+                    1,
+                    0,
+                )
+            ]
+
+    class EpisodeSink:
+        def __init__(self) -> None:
+            self.episodes = []
+
+        def write_episode(self, episode) -> int:
+            self.episodes.append(episode)
+            return 7
+
+    sink = EpisodeSink()
+    frame_count, episode_count = compile_database_frames(FrameReader(), sink)
+
+    assert (frame_count, episode_count) == (1, 1)
+    assert sink.episodes[0].evidence_from == 51
+    assert sink.episodes[0].evidence_to == 51
+    assert "redacted" in sink.episodes[0].summary_text

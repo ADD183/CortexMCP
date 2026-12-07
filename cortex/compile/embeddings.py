@@ -1,37 +1,45 @@
 import hashlib
-import json
-from typing import Protocol
-from urllib.request import Request, urlopen
+import math
+from typing import Any, Protocol
 
 
 class Embedder(Protocol):
+    model_name: str
+
     def embed(self, text: str) -> list[float]:
         """Return a 384-dimensional local embedding."""
 
 
-class OllamaEmbedder:
-    def __init__(self, base_url: str, model: str = "nomic-embed-text") -> None:
-        self.base_url = base_url.rstrip("/")
-        self.model = model
+class SentenceTransformerEmbedder:
+    def __init__(self, model_name: str) -> None:
+        self.model_name = model_name
+        self._model: Any | None = None
 
     def embed(self, text: str) -> list[float]:
-        payload = json.dumps({"model": self.model, "prompt": text}).encode("utf-8")
-        request = Request(
-            f"{self.base_url}/api/embeddings",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urlopen(request, timeout=20) as response:
-            document = json.loads(response.read().decode("utf-8"))
-            embedding = document["embedding"]
-            if len(embedding) != 384:
-                raise ValueError("Ollama embedding dimension was not 384")
-            return [float(value) for value in embedding]
+        if self._model is None:
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise RuntimeError(
+                    "sentence-transformers is required for episode embeddings"
+                ) from exc
+            self._model = SentenceTransformer(self.model_name, device="cpu")
+
+        vector = self._model.encode(text, normalize_embeddings=True)
+        embedding = [float(value) for value in vector]
+        if len(embedding) != 384:
+            raise ValueError(
+                f"{self.model_name} returned {len(embedding)} dimensions; expected 384"
+            )
+        if not all(math.isfinite(value) for value in embedding):
+            raise ValueError("embedding contains a non-finite value")
+        return embedding
 
 
 class DeterministicEmbedder:
-    """Offline fallback used by tests; not a semantic embedding."""
+    """Offline test fallback; its vectors do not encode semantic meaning."""
+
+    model_name = "test-only/deterministic-sha256-384"
 
     def embed(self, text: str) -> list[float]:
         values: list[float] = []

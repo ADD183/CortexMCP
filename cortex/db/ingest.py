@@ -28,6 +28,8 @@ class IngestWriter:
                     "url": frame.url,
                     "device_name": frame.device_name,
                     "text": frame.text,
+                    "extraction_method": frame.extraction_method,
+                    "ocr_confidence": frame.ocr_confidence,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -46,10 +48,14 @@ class IngestWriter:
                 key_count,
                 click_count,
                 scroll_count,
+                extraction_method,
+                ocr_confidence,
                 perceptual_hash,
                 inferred
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            )
             ON CONFLICT (idempotency_key) DO UPDATE
             SET captured_at = EXCLUDED.captured_at
             RETURNING id
@@ -65,6 +71,8 @@ class IngestWriter:
                 frame.input_counts.keys,
                 frame.input_counts.clicks,
                 frame.input_counts.scrolls,
+                frame.extraction_method,
+                frame.ocr_confidence,
                 frame.perceptual_hash,
                 Jsonb(frame.inferred),
             ),

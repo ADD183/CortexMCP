@@ -1,5 +1,7 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from re import Pattern
 
 REDACTION_MASK = "[REDACTED]"
 
@@ -81,7 +83,10 @@ def redact_card_numbers(text: str) -> tuple[str, int]:
     return pattern.sub(replace, text), count
 
 
-def redact_sensitive_text(text: str) -> RedactionResult:
+def redact_sensitive_text(
+    text: str,
+    blocklist_patterns: Sequence[Pattern[str]] = (),
+) -> RedactionResult:
     redacted = text
     rule_counts: dict[str, int] = {}
 
@@ -119,5 +124,12 @@ def redact_sensitive_text(text: str) -> RedactionResult:
     redacted, api_count = api_key_pattern.subn(REDACTION_MASK, redacted)
     if api_count:
         rule_counts["credential"] = api_count
+
+    blocklist_count = 0
+    for pattern in blocklist_patterns:
+        redacted, count = pattern.subn(REDACTION_MASK, redacted)
+        blocklist_count += count
+    if blocklist_count:
+        rule_counts["client_company"] = blocklist_count
 
     return RedactionResult(text=redacted, rule_counts=rule_counts)

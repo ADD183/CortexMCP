@@ -1,3 +1,5 @@
+import re
+
 from cortex.privacy.redaction import redact_sensitive_text
 
 
@@ -33,3 +35,15 @@ def test_private_key_block_is_fully_removed() -> None:
 
     assert "PRIVATE-DATA" not in result.text
     assert result.rule_counts["private_key"] == 1
+
+
+def test_blocklisted_client_name_is_redacted_without_recording_the_value() -> None:
+    pattern = re.compile(r"(?<!\w)acme labs(?!\w)", re.IGNORECASE)
+
+    result = redact_sensitive_text(
+        "Reviewed the Acme Labs integration",
+        blocklist_patterns=(pattern,),
+    )
+
+    assert result.text == "Reviewed the [REDACTED] integration"
+    assert result.rule_counts == {"client_company": 1}

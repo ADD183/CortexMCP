@@ -18,6 +18,8 @@ dependencies = [
   "pywinauto>=0.6.8,<0.7",
   "pytesseract>=0.3.13,<0.4",
   "opencv-python>=4.10,<5",
+  "sentence-transformers>=5.0,<6",
+  "transformers>=4.41,<5",
 ]
 
 [project.optional-dependencies]

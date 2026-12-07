@@ -21,6 +21,9 @@ class FramePayload:
     input_counts: InputCounts
     perceptual_hash: str | None = None
     inferred: dict[str, Any] = field(default_factory=dict)
+    frame_id: int | None = None
+    extraction_method: str = "unknown"
+    ocr_confidence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,8 @@ class ExtractionResult:
     text: str
     method: str
     confidence: float | None = None
+    low_confidence_word_ratio: float | None = None
+    text_density: float | None = None
 
 
 @dataclass(frozen=True)
@@ -36,9 +41,19 @@ class Episode:
     ended_at: datetime
     app_name: str
     window_title: str
-    summary: str
+    summary_text: str
     frame_ids: tuple[int, ...]
+    evidence_from: int
+    evidence_to: int
+    site: str | None = None
+    page_labels: tuple[str, ...] = ()
+    top_window_titles: tuple[str, ...] = ()
+    duration_seconds: int = 0
     inferred: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def summary(self) -> str:
+        return self.summary_text
 
 
 class Extractor(Protocol):

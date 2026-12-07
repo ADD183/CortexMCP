@@ -31,8 +31,10 @@ def test_ingest_writer_persists_structured_frame_fields() -> None:
         frame.input_counts.clicks,
         frame.input_counts.scrolls,
     )
-    assert isinstance(params[11], Jsonb)
-    assert params[11].obj == frame.inferred
+    assert params[10] == frame.extraction_method
+    assert params[11] == frame.ocr_confidence
+    assert isinstance(params[13], Jsonb)
+    assert params[13].obj == frame.inferred
 
 
 def test_synthetic_generator_is_deterministic_and_bounded() -> None:

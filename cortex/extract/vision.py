@@ -28,7 +28,7 @@ class OllamaVisionExtractor:
             + '"'
             + self.model.replace('"', "")
             + '"'
-            + ',"prompt":"Describe the chart or diagram. Do not include secrets or credentials.","images":["'
+            + ',"prompt":"Transcribe visible text in reading order. Briefly describe charts or diagrams. Do not include secrets or credentials.","images":["'
             + base64.b64encode(buffer.getvalue()).decode("ascii")
             + '"],"stream":false}'
         )

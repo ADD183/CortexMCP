@@ -2,7 +2,7 @@ import argparse
 import logging
 import shutil
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -97,6 +97,23 @@ def doctor() -> int:
     return 1 if failed else 0
 
 
+def _parse_day(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("day must use YYYY-MM-DD") from exc
+
+
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("value must be a positive integer") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("value must be a positive integer")
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cortex")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -111,6 +128,27 @@ def build_parser() -> argparse.ArgumentParser:
     record_parser.add_argument("--stop", action="store_true")
     record_parser.add_argument("--status", action="store_true")
     subparsers.add_parser("consent", help="grant local capture consent")
+    blocklist_parser = subparsers.add_parser(
+        "blocklist",
+        help="manage client/company names redacted from captured text",
+    )
+    blocklist_commands = blocklist_parser.add_subparsers(
+        dest="blocklist_command",
+        required=True,
+    )
+    blocklist_commands.add_parser("list", help="list blocked names")
+    blocklist_add = blocklist_commands.add_parser("add", help="add a blocked name")
+    blocklist_add.add_argument("name")
+    blocklist_remove = blocklist_commands.add_parser(
+        "remove",
+        help="remove a blocked name",
+    )
+    blocklist_remove.add_argument("name")
+    blocklist_import = blocklist_commands.add_parser(
+        "import-json",
+        help="seed the database from a legacy blocked_names JSON file",
+    )
+    blocklist_import.add_argument("path", type=Path)
     subparsers.add_parser("today", help="print today's measured context")
     day_parser = subparsers.add_parser("day", help="print context for a date")
     day_parser.add_argument("date")
@@ -118,8 +156,15 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("patterns", help="print deterministic activity patterns")
     context_parser = subparsers.add_parser("context", help="print captured context")
     context_parser.add_argument("--hours", type=float, default=2)
-    search_parser = subparsers.add_parser("search", help="search episode embeddings")
+    subparsers.add_parser("compile", help="compile stored frames into episodes")
+    search_parser = subparsers.add_parser(
+        "search",
+        help="search episode embeddings",
+    )
     search_parser.add_argument("query")
+    search_parser.add_argument("--top-k", type=_positive_int, default=10)
+    search_parser.add_argument("--day", type=_parse_day)
+    search_parser.add_argument("--app")
     return parser
 
 
@@ -166,6 +211,41 @@ def main(argv: list[str] | None = None) -> int:
         consent.grant()
         print("Capture consent granted.")
         return 0
+    if args.command == "blocklist":
+        from cortex.privacy.blocklist import Blocklist
+
+        try:
+            blocklist = Blocklist(PostgresDatabase(get_settings().database_dsn))
+            if args.blocklist_command == "list":
+                names = blocklist.names()
+                if names:
+                    for name in names:
+                        print(name)
+                else:
+                    print("Blocklist is empty.")
+                return 0
+            if args.blocklist_command == "add":
+                name = blocklist.add(args.name)
+                print(f"Added blocklist name: {name}")
+                return 0
+            if args.blocklist_command == "remove":
+                removed = blocklist.remove(args.name)
+                print(
+                    f"Removed blocklist name: {args.name}"
+                    if removed
+                    else "Blocklist name not found."
+                )
+                return 0
+            imported = blocklist.import_json(args.path)
+            print(f"Imported {imported} names into the database blocklist.")
+            return 0
+        except (psycopg.Error, OSError, TypeError, ValueError) as exc:
+            logging.getLogger(__name__).error(
+                "blocklist operation failed",
+                extra={"error": type(exc).__name__},
+            )
+            print(f"FAIL: blocklist unavailable: {type(exc).__name__}")
+            return 1
     if args.command == "record":
         from cortex.capture.recording import RecorderProcess
         from cortex.privacy.consent import ConsentStore
@@ -186,6 +266,26 @@ def main(argv: list[str] | None = None) -> int:
         pid = recorder.start()
         print(f"Recorder started with pid {pid}")
         return 0
+    if args.command == "compile":
+        from cortex.compile.runner import compile_database_frames
+        from cortex.db.episodes import EpisodeWriter
+
+        try:
+            settings = get_settings()
+            reader = PostgresDatabase(settings.database_readonly_dsn)
+            writer = EpisodeWriter(PostgresDatabase(settings.database_dsn))
+            frame_count, episode_count = compile_database_frames(reader, writer)
+            print(
+                f"Compiled {episode_count} episodes from {frame_count} frames"
+            )
+            return 0
+        except (psycopg.Error, OSError, ValueError, RuntimeError, ImportError) as exc:
+            logging.getLogger(__name__).error(
+                "episode compilation failed",
+                extra={"error": type(exc).__name__},
+            )
+            print(f"FAIL: episode compilation unavailable: {type(exc).__name__}")
+            return 1
     if args.command in {"today", "day", "apps", "patterns"}:
         try:
             database = PostgresDatabase(get_settings().database_dsn)
@@ -240,37 +340,82 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if args.command == "search":
         from cortex.compile.embeddings import (
-            DeterministicEmbedder,
-            cosine_similarity,
+            SentenceTransformerEmbedder,
         )
+        from cortex.compile.search import rank_episode_rows
 
         try:
+            settings = get_settings()
             database = PostgresDatabase(get_settings().database_readonly_dsn)
-            rows = database.rows(
-                "SELECT app_name, window_title, summary, embedding::text "
-                "FROM episodes WHERE embedding IS NOT NULL"
+            stored_models = database.rows(
+                "SELECT DISTINCT embedding_model FROM episodes "
+                "WHERE embedding IS NOT NULL"
             )
-            query_embedding = DeterministicEmbedder().embed(args.query)
-            ranked: list[tuple[float, tuple[object, ...]]] = []
-            for row in rows:
-                try:
-                    stored = [
-                        float(value)
-                        for value in str(row[3]).strip("[]").split(",")
-                        if value
-                    ]
-                    score = cosine_similarity(query_embedding, stored)
-                    ranked.append((score, row))
-                except (TypeError, ValueError):
-                    continue
-            for score, row in sorted(ranked, key=lambda item: item[0], reverse=True)[
-                :10
-            ]:
-                print(f"{score:.4f} | {row[0]} | {row[1]} | {row[2]}")
-            if not ranked:
-                print("No episode embeddings found.")
+            mismatched_models = [
+                row[0]
+                for row in stored_models
+                if row[0] != settings.embedding_model
+            ]
+            if mismatched_models:
+                labels = ", ".join(
+                    sorted(
+                        {
+                            str(model) if model is not None else "unknown model"
+                            for model in mismatched_models
+                        }
+                    )
+                )
+                print(
+                    "WARNING: skipping episode vectors from "
+                    f"{labels}; configured model is {settings.embedding_model}. "
+                    "Recompile episodes to refresh them.",
+                    file=sys.stderr,
+                )
+
+            conditions = [
+                "embedding IS NOT NULL",
+                "embedding_model = %s",
+            ]
+            params: list[object] = [settings.embedding_model]
+            if args.day is not None:
+                day_start = datetime.combine(args.day, time.min, tzinfo=UTC)
+                conditions.append("started_at >= %s AND started_at < %s")
+                params.extend((day_start, day_start + timedelta(days=1)))
+            if args.app:
+                conditions.append("position(lower(%s) in lower(app_name)) > 0")
+                params.append(args.app)
+
+            rows = database.rows(
+                """
+                SELECT app_name, started_at, ended_at, summary_text, embedding::text
+                FROM episodes
+                WHERE
+                """
+                + " AND ".join(conditions),
+                tuple(params),
+            )
+            if not rows:
+                print("No compatible episode embeddings found.")
+                return 0
+
+            query_embedding = SentenceTransformerEmbedder(
+                settings.embedding_model
+            ).embed(args.query)
+            hits = rank_episode_rows(rows, query_embedding, args.top_k)
+            for hit in hits:
+                print(
+                    f"{hit.score:.4f} | {hit.app_name} | "
+                    f"{hit.started_at.isoformat()} -> {hit.ended_at.isoformat()} | "
+                    f"{hit.summary_text}"
+                )
             return 0
-        except (psycopg.Error, OSError, ValueError) as exc:
+        except (
+            psycopg.Error,
+            OSError,
+            ValueError,
+            RuntimeError,
+            ImportError,
+        ) as exc:
             print(f"FAIL: episode search unavailable: {type(exc).__name__}")
             return 1
     if args.command == "context":

@@ -42,19 +42,65 @@ ollama pull qwen2.5:1.5b
 .\.venv\Scripts\python.exe -m cortex.cli record
 .\.venv\Scripts\python.exe -m cortex.cli record --status
 .\.venv\Scripts\python.exe -m cortex.cli record --stop
+.\.venv\Scripts\python.exe -m cortex.cli blocklist add "Example Client"
+.\.venv\Scripts\python.exe -m cortex.cli blocklist list
+.\.venv\Scripts\python.exe -m cortex.cli blocklist remove "Example Client"
 .\.venv\Scripts\python.exe -m cortex.cli seed --count 25
 .\.venv\Scripts\python.exe -m cortex.cli today
 .\.venv\Scripts\python.exe -m cortex.cli day 2026-12-04
 .\.venv\Scripts\python.exe -m cortex.cli context --hours 2
 .\.venv\Scripts\python.exe -m cortex.cli apps
 .\.venv\Scripts\python.exe -m cortex.cli patterns
-.\.venv\Scripts\python.exe -m cortex.cli search "architecture"
+.\.venv\Scripts\python.exe -m cortex.cli compile
+.\.venv\Scripts\python.exe -m cortex.cli search "architecture" --top-k 5
+.\.venv\Scripts\python.exe -m cortex.cli search "array problem" --day 2026-12-04 --app "Visual Studio Code"
 ```
 
-The recorder samples the active screen every five seconds by default. Change
-`CORTEX_CAPTURE_INTERVAL_SECONDS` in `.env` to adjust the interval. Captured
-screenshots are processed from memory and are not saved as image or video files.
-Grant consent before starting:
+`compile` groups stored redacted frames into deterministic episodes and stores
+evidence frame IDs and local `sentence-transformers/all-MiniLM-L6-v2` embeddings.
+The first compile or search may download the model weights; embedding inference
+runs locally. Re-run `compile` after new frames are captured. `search` compares
+only vectors produced by the configured embedding model and warns when it finds
+vectors from another or an unknown model.
+
+## OCR evaluation
+
+The evaluation runner expects manually checked fixture pairs:
+`tests/ocr_eval/images/NN_name.png` and
+`tests/ocr_eval/truth/NN_name.txt`. It pairs by basename and reports character
+error rate, word error rate, and mean runtime for the baseline and configured
+OCR variants. It reads fixture images in memory and does not save screenshots.
+Run it only after adding the non-sensitive fixtures:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\eval_ocr.py
+```
+
+OCR runtime options use `CORTEX_OCR_*` settings in `.env`; defaults keep the
+current PSM 11 and baseline preprocessing until the fixture comparison is run.
+
+App, domain, health-portal substring, and title-keyword exclusions are editable
+through the `CORTEX_BLOCKED_*` lists in `.env`. App matching uses process-name
+stems; configured domains match only the exact host or a dot-boundary suffix.
+Private-mode titles containing `InPrivate` or `Incognito` are skipped before
+screenshots. Client/company names are managed in PostgreSQL and redacted from
+extracted text and window titles before frame writes. Changes are picked up by
+the capture worker on its next capture attempt:
+
+```powershell
+.\.venv\Scripts\python.exe -m cortex.cli blocklist add "Example Client"
+.\.venv\Scripts\python.exe -m cortex.cli blocklist list
+.\.venv\Scripts\python.exe -m cortex.cli blocklist remove "Example Client"
+```
+
+`blocklist import-json <path>` can seed names from an older JSON file. After
+import, PostgreSQL is the source of truth; the JSON file is not watched.
+
+The recorder captures on foreground-window/title changes, mouse clicks, scrolls,
+and after a 1.5-second pause in typing. It enforces a two-second minimum between
+captures by default; change `CORTEX_CAPTURE_INTERVAL_SECONDS` in `.env` to adjust
+that minimum. Screenshots are processed in memory and are not saved as image or
+video files. Grant consent before starting:
 
 ```powershell
 .\.venv\Scripts\python.exe -m cortex.cli consent

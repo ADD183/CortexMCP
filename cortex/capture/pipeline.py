@@ -1,6 +1,8 @@
 import logging
 from collections import deque
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from re import Pattern
 from threading import Lock
 
 import psycopg
@@ -62,8 +64,14 @@ class CapturePipeline:
         window: ActiveWindow,
         image: Image.Image,
         input_counts: InputCounts | None = None,
+        blocklist_patterns: Sequence[Pattern[str]] = (),
     ) -> int | None:
-        exclusion = self.exclusions.check(window.app_name, window.url)
+        exclusion = self.exclusions.check(
+            window.process_name,
+            window.url,
+            window.title,
+            tuple(blocklist_patterns),
+        )
         if exclusion.blocked:
             release_image(image)
             return None
@@ -71,19 +79,37 @@ class CapturePipeline:
             release_image(image)
             return None
 
+        image_released = False
         try:
-            extraction = self.extractor.extract(image)
-            redacted = redact_sensitive_text(extraction.text)
+            try:
+                extraction = self.extractor.extract(image)
+            finally:
+                release_image(image)
+                image_released = True
+            redacted = redact_sensitive_text(extraction.text, blocklist_patterns)
+            redacted_title = redact_sensitive_text(
+                window.title,
+                blocklist_patterns,
+            )
             if self.redaction_logger:
-                self.redaction_logger.log_counts(redacted.rule_counts)
+                combined_counts = dict(redacted.rule_counts)
+                for rule_name, count in redacted_title.rule_counts.items():
+                    combined_counts[rule_name] = (
+                        combined_counts.get(rule_name, 0) + count
+                    )
+                self.redaction_logger.log_counts(combined_counts)
             frame = FramePayload(
                 captured_at=datetime.now(UTC),
                 app_name=window.app_name,
-                window_title=window.title,
+                window_title=redacted_title.text,
                 url=window.url,
                 device_name=window.device_name,
                 text=redacted.text,
                 input_counts=input_counts or InputCounts(),
+                extraction_method=extraction.method,
+                ocr_confidence=(
+                    extraction.confidence if extraction.method == "ocr" else None
+                ),
             )
             return self.sink.write_frame(frame)
         except (OSError, RuntimeError, ValueError, psycopg.Error) as exc:
@@ -93,4 +119,5 @@ class CapturePipeline:
             )
             return None
         finally:
-            release_image(image)
+            if not image_released:
+                release_image(image)

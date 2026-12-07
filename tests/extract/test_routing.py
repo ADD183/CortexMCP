@@ -1,38 +1,62 @@
-from PIL import Image
-
-from cortex.extract.routing import ExtractionRouter
+from cortex.extract.routing import should_route_to_vision
 from cortex.models import ExtractionResult
 
 
-class StubExtractor:
-    def __init__(self, result: ExtractionResult) -> None:
-        self.result = result
-        self.calls = 0
-
-    def extract(self, _image: object) -> ExtractionResult:
-        self.calls += 1
-        return self.result
-
-
-def test_router_prefers_ocr_for_dense_text() -> None:
-    ocr = StubExtractor(ExtractionResult(text="A" * 100, method="ocr", confidence=0.9))
-    vision = StubExtractor(ExtractionResult(text="visual description", method="vision"))
-    image = Image.new("RGB", (200, 200), "white")
-
-    result = ExtractionRouter(ocr, vision).extract(image)
-
-    assert result.method == "ocr"
-    assert ocr.calls == 1
-    assert vision.calls == 0
-
-
-def test_router_uses_vision_for_sparse_text() -> None:
-    ocr = StubExtractor(ExtractionResult(text="small", method="ocr", confidence=0.2))
-    vision = StubExtractor(ExtractionResult(text="chart description", method="vision"))
-
-    result = ExtractionRouter(ocr, vision).extract(
-        Image.new("RGB", (200, 200), "white")
+def test_router_keeps_dense_high_confidence_text_on_ocr() -> None:
+    result = ExtractionResult(
+        text="synthetic documentation text " * 20,
+        method="ocr",
+        confidence=0.92,
+        low_confidence_word_ratio=0.05,
+        text_density=420.0,
     )
 
-    assert result.method == "vision"
-    assert vision.calls == 1
+    assert should_route_to_vision(result) is False
+
+
+def test_router_sends_sparse_low_density_text_to_vision() -> None:
+    result = ExtractionResult(
+        text="synthetic heading",
+        method="ocr",
+        confidence=0.88,
+        low_confidence_word_ratio=0.0,
+        text_density=12.0,
+    )
+
+    assert should_route_to_vision(result) is True
+
+
+def test_router_catches_long_but_low_confidence_ocr_text() -> None:
+    result = ExtractionResult(
+        text="synthetic noisy OCR tokens " * 20,
+        method="ocr",
+        confidence=0.42,
+        low_confidence_word_ratio=0.48,
+        text_density=300.0,
+    )
+
+    assert should_route_to_vision(result) is True
+
+
+def test_router_uses_low_confidence_word_ratio_even_with_good_mean() -> None:
+    result = ExtractionResult(
+        text="synthetic mixed-quality text " * 10,
+        method="ocr",
+        confidence=0.76,
+        low_confidence_word_ratio=0.40,
+        text_density=260.0,
+    )
+
+    assert should_route_to_vision(result) is True
+
+
+def test_router_uses_chart_signal_without_screen_fixture() -> None:
+    result = ExtractionResult(
+        text="synthetic chart labels and values",
+        method="ocr",
+        confidence=0.91,
+        low_confidence_word_ratio=0.0,
+        text_density=120.0,
+    )
+
+    assert should_route_to_vision(result, chart_like=True) is True
