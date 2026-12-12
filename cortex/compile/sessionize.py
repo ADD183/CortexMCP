@@ -20,9 +20,17 @@ def sessionize(frames: Iterable[FramePayload]) -> list[list[FramePayload]]:
             frame.app_name == previous.app_name
             and frame.window_title == previous.window_title
             and frame.url == previous.url
+            and frame.user_id == previous.user_id
+            and frame.session_id == previous.session_id
+        )
+        same_app_session = (
+            frame.app_name == previous.app_name
+            and frame.user_id == previous.user_id
+            and frame.session_id == previous.session_id
         )
         if gap <= SESSION_GAP_SECONDS and (
-            same_identity or gap <= FLICKER_MERGE_SECONDS
+            same_identity
+            or (same_app_session and gap <= FLICKER_MERGE_SECONDS)
         ):
             current.append(frame)
         else:

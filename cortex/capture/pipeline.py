@@ -91,12 +91,12 @@ class CapturePipeline:
                 window.title,
                 blocklist_patterns,
             )
+            combined_counts = dict(redacted.rule_counts)
+            for rule_name, count in redacted_title.rule_counts.items():
+                combined_counts[rule_name] = (
+                    combined_counts.get(rule_name, 0) + count
+                )
             if self.redaction_logger:
-                combined_counts = dict(redacted.rule_counts)
-                for rule_name, count in redacted_title.rule_counts.items():
-                    combined_counts[rule_name] = (
-                        combined_counts.get(rule_name, 0) + count
-                    )
                 self.redaction_logger.log_counts(combined_counts)
             frame = FramePayload(
                 captured_at=datetime.now(UTC),
@@ -110,6 +110,7 @@ class CapturePipeline:
                 ocr_confidence=(
                     extraction.confidence if extraction.method == "ocr" else None
                 ),
+                redactions_applied=sum(combined_counts.values()),
             )
             return self.sink.write_frame(frame)
         except (OSError, RuntimeError, ValueError, psycopg.Error) as exc:

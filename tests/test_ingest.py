@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from psycopg.types.json import Jsonb
 
 from cortex.db.ingest import IngestWriter
@@ -35,6 +37,18 @@ def test_ingest_writer_persists_structured_frame_fields() -> None:
     assert params[11] == frame.ocr_confidence
     assert isinstance(params[13], Jsonb)
     assert params[13].obj == frame.inferred
+
+
+def test_ingest_writer_stamps_user_session_and_redaction_count() -> None:
+    database = RecordingDatabase()
+    session_id = uuid4()
+    writer = IngestWriter(database, user_id="aryan", session_id=session_id)
+    frame = generate_synthetic_frames(1)[0]
+
+    writer.write_frame(frame)
+
+    _, params = database.calls[0]
+    assert params[14:17] == ("aryan", session_id, frame.redactions_applied)
 
 
 def test_synthetic_generator_is_deterministic_and_bounded() -> None:

@@ -1,8 +1,10 @@
 import logging
+import os
 from collections import Counter
 from pathlib import Path
 from queue import Full, Queue
 from threading import Thread
+from uuid import UUID
 
 import psycopg
 from PIL import Image
@@ -19,6 +21,7 @@ from cortex.capture.window import (
     get_foreground_window,
 )
 from cortex.config import get_settings
+from cortex.db.dashboard import record_discarded_activity
 from cortex.db.ingest import IngestWriter
 from cortex.db.postgres import PostgresDatabase
 from cortex.extract.ocr import TesseractExtractor
@@ -42,6 +45,11 @@ def main() -> int:
 
     enable_dpi_awareness()
     settings = get_settings()
+    user_id = os.environ.get("CORTEX_ACTIVE_USER_ID") or None
+    raw_session_id = os.environ.get("CORTEX_ACTIVE_SESSION_ID") or None
+    if bool(user_id) != bool(raw_session_id):
+        raise RuntimeError("Capture user and session IDs must be provided together")
+    session_id = UUID(raw_session_id) if raw_session_id else None
     trigger_events: Queue[None] = Queue(maxsize=32)
 
     def request_capture() -> None:
@@ -82,7 +90,7 @@ def main() -> int:
         ),
     )
     database = PostgresDatabase(settings.database_dsn)
-    sink = IngestWriter(database)
+    sink = IngestWriter(database, user_id=user_id, session_id=session_id)
     blocklist = Blocklist(database)
     exclusions = ExclusionEngine(
         settings.blocked_apps,
@@ -96,13 +104,18 @@ def main() -> int:
         exclusions,
         redaction_logger=RedactionLogger(database),
     )
-    jobs: Queue[tuple[ActiveWindow, Image.Image, InputCounts]] = Queue(maxsize=8)
+    jobs: Queue[tuple[ActiveWindow, Image.Image, InputCounts] | None] = Queue(
+        maxsize=8
+    )
     excluded_counts: Counter[str] = Counter()
 
     def process_jobs() -> None:
         while True:
-            window, image, input_counts = jobs.get()
+            job = jobs.get()
             try:
+                if job is None:
+                    return
+                window, image, input_counts = job
                 blocklist_patterns = blocklist.refresh()
                 pipeline.process(
                     window,
@@ -119,7 +132,8 @@ def main() -> int:
             finally:
                 jobs.task_done()
 
-    Thread(target=process_jobs, name="capture-processor", daemon=True).start()
+    processor = Thread(target=process_jobs, name="capture-processor", daemon=True)
+    processor.start()
 
     def on_active_window(active: ActiveWindow) -> None:
         if not debouncer.should_capture():
@@ -140,6 +154,18 @@ def main() -> int:
                 counter.snapshot_and_reset()
                 excluded_reason = reason or "unknown"
                 excluded_counts[excluded_reason] += 1
+                try:
+                    record_discarded_activity(
+                        database,
+                        user_id,
+                        session_id,
+                        reason,
+                    )
+                except psycopg.Error as exc:
+                    logger.warning(
+                        "could not record privacy exclusion",
+                        extra={"error": type(exc).__name__},
+                    )
                 logger.info(
                     "capture skipped by privacy exclusion",
                     extra={
@@ -173,8 +199,15 @@ def main() -> int:
             if active is not None:
                 on_active_window(active)
     finally:
-        watcher.stop()
-        counter.stop()
+        try:
+            watcher.stop()
+        finally:
+            counter.stop()
+            jobs.put(None)
+            jobs.join()
+            processor.join(timeout=15)
+            if processor.is_alive():
+                raise TimeoutError("Capture processor did not finish shutting down")
     return 0
 
 

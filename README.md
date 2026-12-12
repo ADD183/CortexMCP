@@ -4,6 +4,21 @@ CortexMCP is a local Windows activity-memory capture prototype. It captures in
 memory, extracts OCR or a local vision description, redacts sensitive values,
 and stores only redacted Tier-1 measured data.
 
+## Live dashboard demo
+
+The React/Vite dashboard reads real, privacy-filtered sessions from the local
+FastAPI service. It has no login or authentication. User mode is scoped to the
+selected demo profile; Admin mode shows aggregate statistics only.
+
+```powershell
+npm install
+npm run dev
+```
+
+The frontend defaults to `http://localhost:8000`; override it with
+`VITE_API_URL`. Start PostgreSQL and the backend first, then open
+`http://localhost:5173`.
+
 ## Setup
 
 ```powershell
@@ -26,6 +41,46 @@ Start PostgreSQL with pgvector and apply the database migrations:
 docker compose up -d
 .\.venv\Scripts\python.exe -m cortex.cli migrate
 ```
+
+Seed synthetic historical sessions for Priya, Rohan, and Sneha. These records
+are tagged as demo data and can be removed without touching live activity:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.seed_demo_data
+.\.venv\Scripts\python.exe -m scripts.seed_demo_data --wipe
+```
+
+Grant capture consent, then run the dashboard API in its own PowerShell window:
+
+```powershell
+.\.venv\Scripts\python.exe -m cortex.cli consent
+.\.venv\Scripts\python.exe -m uvicorn cortex.api:app --host 127.0.0.1 --port 8000
+```
+
+In another PowerShell window, start the frontend:
+
+```powershell
+npm install
+npm run dev
+```
+
+For the live demo, switch to a user profile, start capture, use a few
+non-sensitive apps for 1–2 minutes, then stop capture. The dashboard processes
+the session and displays its stored summary; switch to Admin to see refreshed
+aggregate stats. The existing local OCR/vision and embedding dependencies must
+be installed and available for real capture and session compilation. The
+dashboard API exposes `/health` for its PostgreSQL connection status.
+
+### Manual demo checklist
+
+- Confirm `/health` reports a connected database and the dashboard shows the
+  backend as connected.
+- Select a user profile and start capture; confirm the running badge, timer,
+  and live episode count appear.
+- Use a few non-sensitive apps for 1–2 minutes, then stop capture.
+- Confirm processing completes and the session summary, gist table, and
+  expandable episode rows appear.
+- Open Admin and confirm user totals and usage bars refresh with the session.
 
 Ollama runs separately from Docker. Pull the models configured in `.env`:
 

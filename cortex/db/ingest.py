@@ -1,6 +1,7 @@
 from hashlib import sha256
 from json import dumps
 from typing import Protocol
+from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
@@ -15,8 +16,15 @@ class FrameDatabase(Protocol):
 class IngestWriter:
     """Writes only the structured, already-redacted frame supplied to it."""
 
-    def __init__(self, database: FrameDatabase) -> None:
+    def __init__(
+        self,
+        database: FrameDatabase,
+        user_id: str | None = None,
+        session_id: UUID | None = None,
+    ) -> None:
         self.database = database
+        self.user_id = user_id
+        self.session_id = session_id
 
     def write_frame(self, frame: FramePayload) -> int:
         idempotency_key = sha256(
@@ -30,6 +38,8 @@ class IngestWriter:
                     "text": frame.text,
                     "extraction_method": frame.extraction_method,
                     "ocr_confidence": frame.ocr_confidence,
+                    "user_id": self.user_id or frame.user_id,
+                    "session_id": str(self.session_id or frame.session_id or ""),
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -51,10 +61,15 @@ class IngestWriter:
                 extraction_method,
                 ocr_confidence,
                 perceptual_hash,
-                inferred
+                inferred,
+                user_id,
+                session_id,
+                redactions_applied,
+                is_seeded
             )
             VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, FALSE
             )
             ON CONFLICT (idempotency_key) DO UPDATE
             SET captured_at = EXCLUDED.captured_at
@@ -75,6 +90,9 @@ class IngestWriter:
                 frame.ocr_confidence,
                 frame.perceptual_hash,
                 Jsonb(frame.inferred),
+                self.user_id or frame.user_id,
+                self.session_id or frame.session_id,
+                frame.redactions_applied,
             ),
         )
         return int(frame_id)

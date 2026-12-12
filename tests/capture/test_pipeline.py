@@ -61,6 +61,7 @@ def test_pipeline_redacts_before_sink_and_releases_image() -> None:
     assert "secret@example.test" not in sink.frames[0].text
     assert sink.frames[0].extraction_method == "ocr"
     assert sink.frames[0].ocr_confidence == 0.9
+    assert sink.frames[0].redactions_applied == 1
 
 
 def test_pipeline_releases_image_when_extraction_fails() -> None:

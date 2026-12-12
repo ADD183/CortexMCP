@@ -127,6 +127,11 @@ def compile_episodes(frames: Iterable[FramePayload]) -> list[Episode]:
                 page_labels=page_labels,
                 top_window_titles=top_window_titles,
                 duration_seconds=duration_seconds,
+                user_id=first.user_id,
+                session_id=first.session_id,
+                redactions_applied=sum(
+                    frame.redactions_applied for frame in session
+                ),
             )
         )
     return episodes
@@ -146,6 +151,11 @@ def serialize_episodes(episodes: Iterable[Episode]) -> str:
             "started_at": episode.started_at.isoformat(),
             "summary_text": episode.summary_text,
             "top_window_titles": list(episode.top_window_titles),
+            "user_id": episode.user_id,
+            "session_id": (
+                str(episode.session_id) if episode.session_id is not None else None
+            ),
+            "redactions_applied": episode.redactions_applied,
         }
         for episode in episodes
     ]

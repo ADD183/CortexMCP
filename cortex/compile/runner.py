@@ -1,4 +1,5 @@
 from typing import Protocol
+from uuid import UUID
 
 from cortex.compile.episodes import compile_episodes
 from cortex.db.episodes import EpisodeWriter
@@ -14,15 +15,21 @@ class FrameReader(Protocol):
         """Read source frames for deterministic compilation."""
 
 
-def load_frames(database: FrameReader) -> list[FramePayload]:
-    rows = database.rows(
-        """
+def load_frames(
+    database: FrameReader,
+    session_id: UUID | None = None,
+) -> list[FramePayload]:
+    query = """
         SELECT id, captured_at, app_name, window_title, url, device_name,
-               redacted_text, key_count, click_count, scroll_count
+               redacted_text, key_count, click_count, scroll_count,
+               user_id, session_id, redactions_applied
         FROM frames
-        ORDER BY captured_at, id
-        """
-    )
+    """
+    params: tuple[object, ...] = ()
+    if session_id is not None:
+        query += " WHERE session_id = %s"
+        params = (session_id,)
+    rows = database.rows(query + " ORDER BY captured_at, id", params)
     return [
         FramePayload(
             captured_at=row[1],
@@ -37,6 +44,9 @@ def load_frames(database: FrameReader) -> list[FramePayload]:
                 scrolls=int(row[9]),
             ),
             frame_id=int(row[0]),
+            user_id=str(row[10]) if row[10] is not None else None,
+            session_id=row[11],
+            redactions_applied=int(row[12]),
         )
         for row in rows
     ]
@@ -45,8 +55,9 @@ def load_frames(database: FrameReader) -> list[FramePayload]:
 def compile_database_frames(
     reader: FrameReader,
     writer: EpisodeWriter,
+    session_id: UUID | None = None,
 ) -> tuple[int, int]:
-    frames = load_frames(reader)
+    frames = load_frames(reader, session_id)
     episodes = compile_episodes(frames)
     for episode in episodes:
         writer.write_episode(episode)

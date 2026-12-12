@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
+from uuid import UUID
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,9 @@ class FramePayload:
     frame_id: int | None = None
     extraction_method: str = "unknown"
     ocr_confidence: float | None = None
+    redactions_applied: int = 0
+    user_id: str | None = None
+    session_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,9 @@ class Episode:
     top_window_titles: tuple[str, ...] = ()
     duration_seconds: int = 0
     inferred: dict[str, Any] = field(default_factory=dict)
+    user_id: str | None = None
+    session_id: UUID | None = None
+    redactions_applied: int = 0
 
     @property
     def summary(self) -> str:

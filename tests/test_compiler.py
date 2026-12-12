@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from cortex.compile.emit import emit_activity_frames
 from cortex.compile.entities import normalize_app_name, strip_title_suffix
 from cortex.compile.episodes import compile_episodes, serialize_episodes
+from cortex.compile.runner import load_frames
 from cortex.models import FramePayload, InputCounts
 
 
@@ -74,6 +76,43 @@ def test_session_gap_starts_a_new_activity() -> None:
     assert '"session":2' in output
 
 
+def test_app_switch_starts_a_new_episode_within_flicker_window() -> None:
+    first = frame(0)
+    second = FramePayload(
+        captured_at=first.captured_at + timedelta(seconds=5),
+        app_name="code.exe",
+        window_title="main.py - Visual Studio Code",
+        url=None,
+        device_name=first.device_name,
+        text=first.text,
+        input_counts=first.input_counts,
+        frame_id=2,
+    )
+
+    episodes = compile_episodes([first, second])
+
+    assert [episode.app_name for episode in episodes] == [
+        "Google Chrome",
+        "Visual Studio Code",
+    ]
+
+
+def test_title_change_within_same_app_keeps_flicker_merge() -> None:
+    first = frame(0)
+    second = FramePayload(
+        captured_at=first.captured_at + timedelta(seconds=5),
+        app_name=first.app_name,
+        window_title="Updated project - Google Chrome",
+        url=first.url,
+        device_name=first.device_name,
+        text=first.text,
+        input_counts=first.input_counts,
+        frame_id=2,
+    )
+
+    assert len(compile_episodes([first, second])) == 1
+
+
 def test_episode_compilation_is_deterministic_and_has_evidence() -> None:
     frames = [frame(0), frame(1), frame(2)]
 
@@ -126,6 +165,9 @@ def test_database_compile_writes_episodes_from_redacted_frame_rows() -> None:
                     3,
                     1,
                     0,
+                    "aryan",
+                    None,
+                    2,
                 )
             ]
 
@@ -144,3 +186,42 @@ def test_database_compile_writes_episodes_from_redacted_frame_rows() -> None:
     assert sink.episodes[0].evidence_from == 51
     assert sink.episodes[0].evidence_to == 51
     assert "redacted" in sink.episodes[0].summary_text
+
+
+def test_load_frames_scopes_to_session_and_preserves_metadata() -> None:
+    session_id = uuid4()
+
+    class FrameReader:
+        query = ""
+        params = ()
+
+        def rows(self, query: str, params=()):
+            self.query = query
+            self.params = params
+            return [
+                (
+                    72,
+                    datetime(2026, 12, 4, 9, 0, tzinfo=UTC),
+                    "code.exe",
+                    "main.py - Visual Studio Code",
+                    None,
+                    "DISPLAY1",
+                    "safe text",
+                    1,
+                    2,
+                    3,
+                    "aryan",
+                    session_id,
+                    4,
+                )
+            ]
+
+    reader = FrameReader()
+    frames = load_frames(reader, session_id)
+
+    assert "WHERE session_id = %s" in reader.query
+    assert reader.params == (session_id,)
+    assert len(frames) == 1
+    assert frames[0].user_id == "aryan"
+    assert frames[0].session_id == session_id
+    assert frames[0].redactions_applied == 4

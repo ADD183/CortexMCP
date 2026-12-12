@@ -54,7 +54,7 @@ class PostgresDatabase:
             connection.cursor() as cursor,
         ):
             cursor.execute(query, params)
-            row = cursor.fetchone()
+            row = cursor.fetchone() if cursor.description is not None else None
             connection.commit()
             return row[0] if row else None
 

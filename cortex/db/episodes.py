@@ -58,11 +58,14 @@ class EpisodeWriter:
                 inferred,
                 embedding,
                 embedding_model,
-                compile_key
+                compile_key,
+                user_id,
+                session_id,
+                redactions_applied
             )
             VALUES (
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s::vector, %s, %s
+                %s, %s, %s, %s, %s::vector, %s, %s, %s, %s, %s
             )
             ON CONFLICT (compile_key) DO UPDATE
             SET started_at = EXCLUDED.started_at,
@@ -80,7 +83,10 @@ class EpisodeWriter:
                 evidence_to = EXCLUDED.evidence_to,
                 inferred = EXCLUDED.inferred,
                 embedding = EXCLUDED.embedding,
-                embedding_model = EXCLUDED.embedding_model
+                embedding_model = EXCLUDED.embedding_model,
+                user_id = EXCLUDED.user_id,
+                session_id = EXCLUDED.session_id,
+                redactions_applied = EXCLUDED.redactions_applied
             RETURNING id
             """,
             (
@@ -101,6 +107,9 @@ class EpisodeWriter:
                 "[" + ",".join(str(value) for value in embedding) + "]",
                 self.embedder.model_name,
                 compile_key,
+                episode.user_id,
+                episode.session_id,
+                episode.redactions_applied,
             ),
         )
         return int(episode_id)
