@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -105,6 +106,164 @@ def episode_extracted_text(
         }
         for row in rows
         if row[0] is not None and row[1]
+    ]
+
+
+def recent_user_episodes(
+    database: DashboardDatabase,
+    user_id: str,
+    hours: float,
+    limit: int,
+) -> list[dict[str, Any]]:
+    rows = database.rows(
+        """
+        SELECT id, started_at, app_name, site, summary_text, page_labels,
+               duration_seconds, inferred, redactions_applied, status,
+               discard_reason
+        FROM episodes
+        WHERE user_id = %s
+          AND status = 'stored'
+          AND started_at >= NOW() - (%s * INTERVAL '1 hour')
+        ORDER BY started_at DESC, id DESC
+        LIMIT %s
+        """,
+        (user_id, hours, limit),
+    )
+    return [_episode_response(row) for row in rows]
+
+
+def user_episodes_in_window(
+    database: DashboardDatabase,
+    user_id: str,
+    start_time: datetime,
+    end_time: datetime,
+    app_filter: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    rows = database.rows(
+        """
+        SELECT id, started_at, app_name, site, summary_text, page_labels,
+               duration_seconds, inferred, redactions_applied, status,
+               discard_reason
+        FROM episodes
+        WHERE user_id = %s
+          AND status = 'stored'
+          AND started_at >= %s
+          AND started_at < %s
+          AND (
+              %s IS NULL
+              OR position(lower(%s) in lower(app_name)) > 0
+          )
+        ORDER BY started_at DESC, id DESC
+        LIMIT %s
+        """,
+        (
+            user_id,
+            start_time,
+            end_time,
+            app_filter,
+            app_filter,
+            limit,
+        ),
+    )
+    return [_episode_response(row) for row in rows]
+
+
+def user_day_summary(
+    database: DashboardDatabase,
+    user_id: str,
+    day: date,
+    group_limit: int = 20,
+) -> dict[str, Any]:
+    start_time = datetime.combine(day, time.min, tzinfo=UTC)
+    end_time = start_time + timedelta(days=1)
+    totals = database.rows(
+        """
+        SELECT COUNT(*),
+               COALESCE(SUM(duration_seconds), 0),
+               COALESCE(SUM(redactions_applied), 0)
+        FROM episodes
+        WHERE user_id = %s
+          AND status = 'stored'
+          AND started_at >= %s
+          AND started_at < %s
+        """,
+        (user_id, start_time, end_time),
+    )
+    grouped = database.rows(
+        """
+        SELECT app_name, site, COUNT(*),
+               COALESCE(SUM(duration_seconds), 0),
+               COALESCE(SUM(redactions_applied), 0)
+        FROM episodes
+        WHERE user_id = %s
+          AND status = 'stored'
+          AND started_at >= %s
+          AND started_at < %s
+        GROUP BY app_name, site
+        ORDER BY SUM(duration_seconds) DESC, COUNT(*) DESC, app_name, site
+        LIMIT %s
+        """,
+        (user_id, start_time, end_time, group_limit + 1),
+    )
+    total_episodes, active_seconds, redactions_applied = (
+        totals[0] if totals else (0, 0, 0)
+    )
+    return {
+        "day": day.isoformat(),
+        "timezone": "UTC",
+        "episode_count": int(total_episodes),
+        "active_time_seconds": int(active_seconds),
+        "redactions_applied": int(redactions_applied),
+        "activities": [
+            {
+                "app": _safe_text(str(row[0])),
+                "website": _safe_text(str(row[1])) if row[1] else None,
+                "episode_count": int(row[2]),
+                "active_time_seconds": int(row[3]),
+                "redactions_applied": int(row[4]),
+            }
+            for row in grouped[:group_limit]
+        ],
+        "has_more_activities": len(grouped) > group_limit,
+    }
+
+
+def user_usage_patterns(
+    database: DashboardDatabase,
+    user_id: str,
+    days: int,
+    limit: int,
+) -> list[dict[str, Any]]:
+    rows = database.rows(
+        """
+        SELECT app_name, site, COUNT(*),
+               COUNT(DISTINCT (started_at AT TIME ZONE 'UTC')::date),
+               COALESCE(SUM(duration_seconds), 0)
+        FROM episodes
+        WHERE user_id = %s
+          AND status = 'stored'
+          AND started_at >= NOW() - (%s * INTERVAL '1 day')
+        GROUP BY app_name, site
+        HAVING COUNT(*) >= 2
+        ORDER BY COUNT(*) DESC,
+                 COUNT(DISTINCT (started_at AT TIME ZONE 'UTC')::date) DESC,
+                 SUM(duration_seconds) DESC,
+                 app_name,
+                 site
+        LIMIT %s
+        """,
+        (user_id, days, limit),
+    )
+    return [
+        {
+            "app": _safe_text(str(row[0])),
+            "website": _safe_text(str(row[1])) if row[1] else None,
+            "episode_count": int(row[2]),
+            "active_days": int(row[3]),
+            "active_time_seconds": int(row[4]),
+        }
+        for row in rows
     ]
 
 
@@ -376,12 +535,30 @@ def _episode_response(row: tuple[Any, ...]) -> dict[str, Any]:
     intent = inferred.get("intent")
     if not isinstance(intent, str) or not intent.strip():
         intent = f"Activity in {app_name}"
+    tier2_summary = inferred.get("summary")
+    if not isinstance(tier2_summary, str) or not tier2_summary.strip():
+        tier2_summary = None
+    evidence = inferred.get("evidence")
+    raw_evidence_ids = (
+        evidence.get("frame_ids", []) if isinstance(evidence, dict) else []
+    )
+    evidence_frame_ids = (
+        [
+            frame_id
+            for frame_id in raw_evidence_ids
+            if type(frame_id) is int and frame_id > 0
+        ]
+        if isinstance(raw_evidence_ids, list)
+        else []
+    )
     return {
         "id": str(row[0]),
         "time": row[1],
         "app": app_name,
         "website": _safe_text(str(row[3])) if row[3] else None,
         "intent": _safe_text(intent),
+        "tier2_summary": _safe_text(tier2_summary) if tier2_summary else None,
+        "evidence_frame_ids": evidence_frame_ids,
         "action_summary": summary,
         "entities": safe_entities,
         "duration_seconds": int(row[6]),

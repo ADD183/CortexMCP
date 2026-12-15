@@ -119,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("doctor", help="check local dependencies")
     subparsers.add_parser("migrate", help="apply database migrations")
+    subparsers.add_parser("mcp", help="start the local MCP server over stdio")
     seed_parser = subparsers.add_parser(
         "seed",
         help="insert deterministic synthetic frames",
@@ -173,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "doctor":
         return doctor()
+    if args.command == "mcp":
+        from cortex.mcp_server import main as mcp_main
+
+        mcp_main()
+        return 0
     if args.command == "migrate":
         try:
             PostgresDatabase(get_settings().database_dsn).migrate()
@@ -268,13 +274,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "compile":
         from cortex.compile.runner import compile_database_frames
+        from cortex.compile.tier2 import create_tier2_labeler
         from cortex.db.episodes import EpisodeWriter
 
         try:
             settings = get_settings()
             reader = PostgresDatabase(settings.database_readonly_dsn)
             writer = EpisodeWriter(PostgresDatabase(settings.database_dsn))
-            frame_count, episode_count = compile_database_frames(reader, writer)
+            frame_count, episode_count = compile_database_frames(
+                reader,
+                writer,
+                tier2_labeler=create_tier2_labeler(settings),
+            )
             print(
                 f"Compiled {episode_count} episodes from {frame_count} frames"
             )

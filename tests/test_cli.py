@@ -58,6 +58,7 @@ def test_cli_exposes_all_checkpoint_commands() -> None:
     for command in (
         "doctor",
         "migrate",
+        "mcp",
         "seed",
         "record",
         "consent",
@@ -80,6 +81,17 @@ def test_cli_exposes_all_checkpoint_commands() -> None:
             else [command]
         )
         assert args.command == command
+
+
+def test_mcp_command_starts_stdio_server(monkeypatch) -> None:
+    import cortex.mcp_server
+    from cortex.cli import main
+
+    calls = []
+    monkeypatch.setattr(cortex.mcp_server, "main", lambda: calls.append("started"))
+
+    assert main(["mcp"]) == 0
+    assert calls == ["started"]
 
 
 def test_blocklist_cli_exposes_add_remove_list_and_legacy_import() -> None:

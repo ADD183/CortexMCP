@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.3",
+  "name": "cortexmcp-local",
+  "display_name": "CortexMCP",
+  "version": "0.1.1",
+  "description": "Read-only access to local CortexMCP activity summaries.",
+  "author": {
+    "name": "CortexMCP"
+  },
+  "server": {
+    "type": "python",
+    "entry_point": "launch.py",
+    "mcp_config": {
+      "command": "${user_config.python_executable}",
+      "args": ["${__dirname}/launch.py"],
+      "env": {
+        "CORTEX_PROJECT_ROOT": "${user_config.project_root}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "get_context",
+      "description": "Get recent redacted activity for the configured profile."
+    },
+    {
+      "name": "get_activity",
+      "description": "Get redacted activity within a time range."
+    },
+    {
+      "name": "get_day_summary",
+      "description": "Summarize activity for a UTC calendar day."
+    },
+    {
+      "name": "get_patterns",
+      "description": "Find repeated app and website usage."
+    }
+  ],
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": ["win32"]
+  },
+  "user_config": {
+    "project_root": {
+      "type": "directory",
+      "title": "CortexMCP project folder",
+      "description": "Select the repository folder containing cortex/ and .env.",
+      "required": true
+    },
+    "python_executable": {
+      "type": "string",
+      "title": "Project Python interpreter",
+      "description": "Absolute path to the project's .venv\\Scripts\\python.exe.",
+      "required": true
+    }
+  }
+}

@@ -19,10 +19,12 @@ class Settings(BaseSettings):
 
     database_dsn: str = "postgresql://postgres@127.0.0.1:5432/cortexmcp"
     database_readonly_dsn: str = "postgresql://postgres@127.0.0.1:5432/cortexmcp"
+    mcp_user_id: str | None = None
     tesseract_cmd: str = ""
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_vision_model: str = "qwen2.5vl:3b"
     ollama_text_model: str = "qwen2.5:1.5b"
+    tier2_enabled: bool = False
     capture_interval_seconds: float = 2.0
     capture_keypause_seconds: float = 1.5
     blocked_apps: list[str] = list(DEFAULT_BLOCKED_APPS)

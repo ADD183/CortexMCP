@@ -2,6 +2,7 @@ from typing import Protocol
 from uuid import UUID
 
 from cortex.compile.episodes import compile_episodes
+from cortex.compile.tier2 import Tier2Labeler, apply_tier2_labels
 from cortex.db.episodes import EpisodeWriter
 from cortex.models import FramePayload, InputCounts
 
@@ -56,9 +57,12 @@ def compile_database_frames(
     reader: FrameReader,
     writer: EpisodeWriter,
     session_id: UUID | None = None,
+    tier2_labeler: Tier2Labeler | None = None,
 ) -> tuple[int, int]:
     frames = load_frames(reader, session_id)
     episodes = compile_episodes(frames)
+    if tier2_labeler is not None:
+        episodes = apply_tier2_labels(episodes, frames, tier2_labeler)
     for episode in episodes:
         writer.write_episode(episode)
     return len(frames), len(episodes)

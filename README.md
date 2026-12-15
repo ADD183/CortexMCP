@@ -89,6 +89,14 @@ ollama pull qwen2.5vl:3b
 ollama pull qwen2.5:1.5b
 ```
 
+Optional Tier-2 inference uses the text model to add an intent, a concise
+summary, confidence, and evidence frame IDs to compiled episodes. It is off by
+default; set `CORTEX_TIER2_ENABLED=true` in `.env` to enable it. Inference uses
+redacted frame text and the configured local Ollama service. If the model is
+unavailable, measured episodes are still stored without Tier-2 labels. Run
+`.\.venv\Scripts\python.exe -m cortex.cli compile` to add labels to existing
+episodes.
+
 ## Commands
 
 ```powershell
@@ -110,6 +118,36 @@ ollama pull qwen2.5:1.5b
 .\.venv\Scripts\python.exe -m cortex.cli search "architecture" --top-k 5
 .\.venv\Scripts\python.exe -m cortex.cli search "array problem" --day 2026-12-04 --app "Visual Studio Code"
 ```
+
+The local MCP server can be started with
+`.\.venv\Scripts\python.exe -m cortex.cli mcp`; it uses stdio and is intended
+to be launched by an MCP client. Set `CORTEX_MCP_USER_ID` in `.env` to the one
+profile it may access. Its `get_context` tool returns up to 25 redacted episode
+summaries for the requested look-back window (greater than 0 and at most 24
+hours). Its `get_activity` tool accepts timezone-aware ISO 8601 start/end
+timestamps for a window of up to seven days, with optional app-name filtering
+and a result limit of up to 50 episodes. Both tools return redacted summaries
+and fail if the configured profile is unset or unknown.
+The `get_day_summary` tool accepts one `YYYY-MM-DD` date interpreted as UTC and
+returns exact daily totals plus up to 20 app/site groups.
+The `get_patterns` tool reports repeated app/site usage over a rolling period
+of 1–30 days, returning at most 20 patterns with at least two episodes.
+
+### Claude Desktop extension
+
+The local extension manifest and launcher are in `claude-extension/`. They
+use the repository's existing virtual environment and `.env`; neither is
+copied into the bundle. Configure the extension with the project folder and
+its `.venv\Scripts\python.exe` path. From the repository root, build it with:
+
+```powershell
+npx --yes @anthropic-ai/mcpb validate .\claude-extension\manifest.json
+npx --yes @anthropic-ai/mcpb pack .\claude-extension .\dist\CortexMCP.mcpb
+```
+
+The resulting extension is specific to this machine and repository location.
+Do not package the repository root or share the `.mcpb` file without reviewing
+its contents first.
 
 `compile` groups stored redacted frames into deterministic episodes and stores
 evidence frame IDs and local `sentence-transformers/all-MiniLM-L6-v2` embeddings.

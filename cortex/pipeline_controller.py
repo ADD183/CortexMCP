@@ -11,8 +11,8 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from cortex.capture.recording import RecorderProcess
-from cortex.compile.episodes import compile_episodes
-from cortex.compile.runner import load_frames
+from cortex.compile.runner import compile_database_frames
+from cortex.compile.tier2 import create_tier2_labeler
 from cortex.db.dashboard import live_episode_count
 from cortex.db.episodes import EpisodeWriter
 from cortex.db.postgres import PostgresDatabase
@@ -165,15 +165,12 @@ class PipelineController:
 
             try:
                 self._stop_process(run.process)
-                frames = load_frames(
+                compile_database_frames(
                     PostgresDatabase(self.database_readonly_dsn),
+                    EpisodeWriter(self.database),
                     run.session_id,
+                    tier2_labeler=create_tier2_labeler(),
                 )
-                episodes = compile_episodes(frames)
-                if episodes:
-                    writer = EpisodeWriter(self.database)
-                    for episode in episodes:
-                        writer.write_episode(episode)
                 episode_count = int(
                     self.database.rows(
                         """

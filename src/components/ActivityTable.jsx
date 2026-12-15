@@ -194,6 +194,7 @@ export default function ActivityTable({
           item.app,
           item.website,
           item.intent,
+          item.tier2_summary,
           item.action_summary,
           item.discard_reason,
           ...(item.entities || []),
@@ -342,7 +343,7 @@ export default function ActivityTable({
                       </span>
                     </td>
                     <td className="max-w-[260px] px-4 py-3.5 text-xs leading-relaxed text-slate-600">
-                      {episode.action_summary}
+                      {episode.tier2_summary || episode.action_summary}
                     </td>
                     <td className="max-w-[180px] px-4 py-3.5 text-xs leading-relaxed text-slate-500">
                       {episode.intent}
@@ -397,6 +398,12 @@ export default function ActivityTable({
                             {episode.discard_reason && (
                               <p className="mt-3 text-xs font-semibold text-rose-700">
                                 {episode.discard_reason}
+                              </p>
+                            )}
+                            {episode.evidence_frame_ids?.length > 0 && (
+                              <p className="mt-3 text-[10px] text-slate-500">
+                                Tier-2 evidence frames:{" "}
+                                {episode.evidence_frame_ids.join(", ")}
                               </p>
                             )}
                           </div>
